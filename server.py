@@ -1,18 +1,81 @@
-"""Local-only demo server for safe performance measurements."""
-from flask import Flask, jsonify
-from werkzeug.serving import make_server
+"""Local-only demo server and dashboard for safe performance measurements."""
+import statistics
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import psutil
+from flask import Flask, jsonify, render_template
 
 app = Flask(__name__)
+benchmark_lock = threading.Lock()
+TARGET = "http://127.0.0.1:8000/health"
+MAX_REQUESTS = 100
+TIMEOUT_SECONDS = 2
+
 
 @app.get("/")
 def home():
-    return jsonify(status="ok", message="LocalLoadTest demo server")
+    return render_template("index.html")
+
 
 @app.get("/health")
 def health():
     return jsonify(status="healthy")
 
+
+@app.post("/api/benchmark")
+def run_benchmark():
+    # Fixed loopback target, strict request cap, sequential requests only.
+    if not benchmark_lock.acquire(blocking=False):
+        return jsonify(error="A local test is already running."), 409
+    try:
+        payload = __import__("flask").request.get_json(silent=True) or {}
+        count = payload.get("requests", 20)
+        if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= MAX_REQUESTS:
+            return jsonify(error="requests must be a whole number from 1 to 100."), 400
+
+        latencies = []
+        successes = 0
+        failures = 0
+        started = time.perf_counter()
+        for _ in range(count):
+            req = urllib.request.Request(TARGET, headers={"User-Agent": "LocalLoadTest/1.0"})
+            before = time.perf_counter()
+            try:
+                with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as response:
+                    response.read(4096)
+                    if response.status == 200:
+                        successes += 1
+                    else:
+                        failures += 1
+            except (urllib.error.URLError, TimeoutError, OSError):
+                failures += 1
+            latencies.append((time.perf_counter() - before) * 1000)
+            time.sleep(0.05)  # gentle pacing between requests
+
+        elapsed = time.perf_counter() - started
+        memory = psutil.virtual_memory()
+        return jsonify(
+            target=TARGET,
+            requests=count,
+            successes=successes,
+            failures=failures,
+            elapsed_seconds=elapsed,
+            mean_ms=statistics.mean(latencies),
+            median_ms=statistics.median(latencies),
+            max_ms=max(latencies),
+            requests_per_second=successes / elapsed if elapsed else 0,
+            latencies_ms=latencies,
+            cpu_percent=psutil.cpu_percent(interval=0.2),
+            ram_percent=memory.percent,
+        )
+    finally:
+        benchmark_lock.release()
+
+
 if __name__ == "__main__":
     # Bind ONLY to loopback; do not change this to 0.0.0.0.
-    print("Listening only on http://127.0.0.1:8000")
+    print("Dashboard: http://127.0.0.1:8000")
     app.run(host="127.0.0.1", port=8000, threaded=True)
