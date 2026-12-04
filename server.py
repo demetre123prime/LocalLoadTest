@@ -9,11 +9,13 @@ import urllib.request
 import psutil
 from flask import Flask, jsonify, render_template, request
 
+PORT = int(os.environ.get("PORT", "8000"))
+TARGET = f"http://127.0.0.1:{PORT}/health"
+
 app = Flask(__name__)
 benchmark_lock = threading.Lock()
 rate_lock = threading.Lock()
 last_run_by_ip = {}
-TARGET = "http://127.0.0.1:8000/health"
 MAX_REQUESTS = 100
 TIMEOUT_SECONDS = 2
 MIN_SECONDS_BETWEEN_RUNS = 60
@@ -89,9 +91,8 @@ def run_benchmark():
 
 
 if __name__ == "__main__":
-    # Local runs stay on loopback. Render needs its public web port.
+    # Local runs stay on loopback. Hosted WSGI servers bind using their platform config.
     hosted = bool(os.environ.get("RENDER"))
     host = "0.0.0.0" if hosted else "127.0.0.1"
-    port = int(os.environ.get("PORT", "8000"))
-    print(f"Dashboard listening on {host}:{port}")
-    app.run(host=host, port=port, threaded=True)
+    print(f"Dashboard listening on {host}:{PORT}")
+    app.run(host=host, port=PORT, threaded=True)
