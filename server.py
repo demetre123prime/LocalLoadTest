@@ -1,4 +1,5 @@
 """Local-only demo server and dashboard for safe performance measurements."""
+import os
 import statistics
 import threading
 import time
@@ -6,13 +7,16 @@ import urllib.error
 import urllib.request
 
 import psutil
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
 benchmark_lock = threading.Lock()
+rate_lock = threading.Lock()
+last_run_by_ip = {}
 TARGET = "http://127.0.0.1:8000/health"
 MAX_REQUESTS = 100
 TIMEOUT_SECONDS = 2
+MIN_SECONDS_BETWEEN_RUNS = 60
 
 
 @app.get("/")
@@ -31,10 +35,19 @@ def run_benchmark():
     if not benchmark_lock.acquire(blocking=False):
         return jsonify(error="A local test is already running."), 409
     try:
-        payload = __import__("flask").request.get_json(silent=True) or {}
+        payload = request.get_json(silent=True) or {}
         count = payload.get("requests", 20)
         if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= MAX_REQUESTS:
             return jsonify(error="requests must be a whole number from 1 to 100."), 400
+
+        client_ip = request.remote_addr or "unknown"
+        now = time.monotonic()
+        with rate_lock:
+            previous = last_run_by_ip.get(client_ip)
+            if previous is not None and now - previous < MIN_SECONDS_BETWEEN_RUNS:
+                wait = int(MIN_SECONDS_BETWEEN_RUNS - (now - previous))
+                return jsonify(error=f"Please wait about {wait} seconds before running another test."), 429
+            last_run_by_ip[client_ip] = now
 
         latencies = []
         successes = 0
@@ -53,7 +66,7 @@ def run_benchmark():
             except (urllib.error.URLError, TimeoutError, OSError):
                 failures += 1
             latencies.append((time.perf_counter() - before) * 1000)
-            time.sleep(0.05)  # gentle pacing between requests
+            time.sleep(0.05)
 
         elapsed = time.perf_counter() - started
         memory = psutil.virtual_memory()
@@ -76,6 +89,9 @@ def run_benchmark():
 
 
 if __name__ == "__main__":
-    # Bind ONLY to loopback; do not change this to 0.0.0.0.
-    print("Dashboard: http://127.0.0.1:8000")
-    app.run(host="127.0.0.1", port=8000, threaded=True)
+    # Local runs stay on loopback. Render needs its public web port.
+    hosted = bool(os.environ.get("RENDER"))
+    host = "0.0.0.0" if hosted else "127.0.0.1"
+    port = int(os.environ.get("PORT", "8000"))
+    print(f"Dashboard listening on {host}:{port}")
+    app.run(host=host, port=port, threaded=True)
