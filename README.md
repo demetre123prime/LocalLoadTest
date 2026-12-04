@@ -1,62 +1,40 @@
 # LocalLoadTest
 
-A small, **localhost-only** learning project for measuring the response time and basic resource use of a demo HTTP server you run on your own computer. Includes a browser dashboard.
+A small learning project with a browser dashboard for measuring response time and basic resource use of a demo HTTP server.
 
-This is not a DDoS tool. It deliberately has no configurable remote target, UDP/TCP flood mode, proxy support, spoofing, or high-concurrency mode.
+**This is not a DDoS tool.** The benchmark target is fixed to loopback (`127.0.0.1)); it has no remote-target field, flood modes, proxies, spoofing, or high-concurrency mode.
 
 ## Safety limits
 
-- The demo server binds only to `127.0.0.1`.
-- The dashboard benchmark target is fixed to `http://127.0.0.1:8000/health`.
-- Requests are sequential, with a hard maximum of 100 per run.
-- A 50 ms pause is added between requests; each request has a 2-second timeout.
-- Only test software and systems you own or have explicit permission to test.
+- Fixed benchmark target: `http://127.0.0.1:8000/health`.
+- Requests run sequentially, with a 50 ms pause between them.
+- Hard maximum of 100 requests per run; 2-second request timeout.
+- One test at a time and a 60-second per-client cooldown.
+- The benchmark cannot be pointed at a public website or another device.
 
-## Setup
+## Run locally
 
-Python 3.10 or newer is recommended.
+Python 3.10 or newer:
 
-```bash
-python -m venv .venv
-```
-
-Activate the environment:
-
-**Windows PowerShell**
 ```powershell
+python -m venv .venv
 .venv\Scripts\Activate.ps1
-```
-
-**Linux/macOS**
-```bash
-source .venv/bin/activate
-```
-
-Install dependencies:
-
-```bash
 python -m pip install -r requirements.txt
-```
-
-## Open the GUI dashboard
-
-Start the server:
-
-```bash
 python server.py
 ```
 
-Then open **http://127.0.0.1:8000** in your browser. Choose 1–100 requests and click **Run local test**. The dashboard displays successes, failures, response times, approximate throughput, and sampled CPU/RAM usage.
+Open http://127.0.0.1:8000 in your browser. Select 1–100 requests and run the local test. Stop the server with Ctrl+C.
 
-Stop the server with Ctrl+C.
+## Deploy the dashboard with Render
 
-## Optional command-line benchmark
+The repository includes `render.yaml` for Render Blueprint deployment.
 
-The original command-line benchmark remains available:
+1. Sign in to Render and choose **New → Blueprint**.
+2. Connect GitHub and select `demetre123prime/LocalLoadTest`.
+3. Confirm the service settings from `render.yaml` and deploy.
+4. Render will provide a public HTTPS URL when the build finishes.
 
-```bash
-python benchmark.py --requests 50
-```
+The hosted version measures the Render instance itself, **not your personal laptop**. The hosted dashboard is rate-limited to one test per client every 60 seconds. Keep the local version for measuring your own computer.
 
 ## License
 
