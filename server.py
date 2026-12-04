@@ -54,13 +54,34 @@ def run_benchmark():
         latencies = []
         successes = 0
         failures = 0
+        request_bytes_estimate = 0
+        response_body_bytes = 0
         started = time.perf_counter()
+
         for _ in range(count):
-            req = urllib.request.Request(TARGET, headers={"User-Agent": "LocalLoadTest/1.0"})
+            req = urllib.request.Request(
+                TARGET,
+                headers={
+                    "User-Agent": "LocalLoadTest/1.0",
+                    "Connection": "close",
+                    "Accept": "*/*",
+                },
+            )
+            # Approximate HTTP request-line and explicitly configured header bytes.
+            request_bytes_estimate += len(
+                (
+                    f"GET /health HTTP/1.1\r\n"
+                    f"Host: 127.0.0.1:{PORT}\r\n"
+                    "User-Agent: LocalLoadTest/1.0\r\n"
+                    "Connection: close\r\n"
+                    "Accept: */*\r\n\r\n"
+                ).encode("utf-8")
+            )
             before = time.perf_counter()
             try:
                 with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as response:
-                    response.read(4096)
+                    body = response.read(4096)
+                    response_body_bytes += len(body)
                     if response.status == 200:
                         successes += 1
                     else:
@@ -83,6 +104,8 @@ def run_benchmark():
             max_ms=max(latencies),
             requests_per_second=successes / elapsed if elapsed else 0,
             latencies_ms=latencies,
+            request_bytes_estimate=request_bytes_estimate,
+            response_body_bytes=response_body_bytes,
             cpu_percent=psutil.cpu_percent(interval=0.2),
             ram_percent=memory.percent,
         )
